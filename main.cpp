@@ -45,16 +45,18 @@ vec2i project2d(const vec3d& v) {
                  static_cast<int>((v[1] + 1.0f) * height / 2.0f)};
 }
 
-bbox<vec2i> get_bounding_box(const vec2i& a, const vec2i& b, const vec2i& c) {
+template <std::size_t n, typename T>
+bbox<vec<n, T>> get_bounding_box(const vec<n, T>& a, const vec<n, T>& b, const vec<n, T>& c) {
     int min_x = std::min(a[0], std::min(b[0], c[0]));
     int min_y = std::min(a[1], std::min(b[1], c[1]));
     int max_x = std::max(a[0], std::max(b[0], c[0]));
     int max_y = std::max(a[1], std::max(b[1], c[1]));
 
-    return bbox<vec2i>{.bl = vec2i{min_x, min_y}, .tr = vec2i{max_x, max_y}};
+    return bbox<vec<n, T>>{.bl = vec<n, T>{min_x, min_y}, .tr = vec<n, T>{max_x, max_y}};
 }
 
-double signed_triangle_area(const vec2i& a, const vec2i& b, const vec2i& c) {
+template <std::size_t n, typename T>
+double signed_triangle_area(const vec<n, T>& a, const vec<n, T>& b, const vec<n, T>& c) {
     return ((b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1])) / 2.0;
 }
 
@@ -78,6 +80,37 @@ void triangle(
 
             if (l1 >= 0 && l2 >= 0 && l3 >= 0)
                 framebuffer.set(x, y, color);
+        }
+    }
+}
+
+void triangle(const vec3i& a, const vec3i& b, const vec3i& c, TGAImage& framebuffer) {
+    double total_area = signed_triangle_area(a, b, c);
+    if (total_area < 1)
+        return;
+
+    bbox<vec3i> bb = get_bounding_box(a, b, c);
+    vec3i p{0};
+
+    float threshold = 0.1;
+
+    for (int x = bb.bl[0]; x < bb.tr[0]; x++) {
+        for (int y = bb.bl[1]; y < bb.tr[1]; y++) {
+            p[0] = x;
+            p[1] = y;
+
+            double l1 = signed_triangle_area(p, b, c) / total_area;
+            double l2 = signed_triangle_area(a, p, c) / total_area;
+            double l3 = signed_triangle_area(a, b, p) / total_area;
+
+            // unsigned char z = static_cast<char>(l1 * a[2] + l2 * b[2] + l3 * c[2]);
+
+            unsigned char blue = l1 * 255;
+            unsigned char green = l2 * 255;
+            unsigned char red = l3 * 255;
+
+            if ((l1 >= 0 && l2 >= 0 && l3 >= 0) && (l1 < threshold || l2 < threshold || l3 < threshold))
+                framebuffer.set(x, y, {blue, green, red, 255});
         }
     }
 }
@@ -107,17 +140,19 @@ void render_model(Model& m, TGAImage& framebuffer) {
 int main(int argc, char** argv) {
     TGAImage framebuffer(width, height, TGAImage::RGB);
 
-    auto m = Model::from_file("obj/diablo3_pose/diablo3_pose.obj");
-    if (!m) {
-        std::cerr << "couldn't load model\n";
-        return 1;
-    }
-
-    render_model(*m, framebuffer);
+    // auto m = Model::from_file("obj/diablo3_pose/diablo3_pose.obj");
+    // if (!m) {
+    //     std::cerr << "couldn't load model\n";
+    //     return 1;
+    // }
+    //
+    // render_model(*m, framebuffer);
 
     // triangle(vec2i{7, 45}, vec2i{35, 100}, vec2i{45, 60}, framebuffer, red);
     // triangle(vec2i{120, 35}, vec2i{90, 5}, vec2i{45, 110}, framebuffer, white);
     // triangle(vec2i{115, 83}, vec2i{80, 90}, vec2i{85, 120}, framebuffer, green);
+
+    triangle(vec3i{17,4,13},vec3i{170,120,128},vec3i{75,180,255}, framebuffer);
 
     framebuffer.write_tga_file("framebuffer.tga");
 
