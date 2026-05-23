@@ -4,10 +4,11 @@
 
 #include <cmath>
 #include <iostream>
+#include <ostream>
 #include <utility>
 
-constexpr int width = 1024;
-constexpr int height = 1024;
+constexpr int width = 512;
+constexpr int height = 512;
 
 constexpr TGAColor white = {255, 255, 255, 255};  // attention, BGRA order
 constexpr TGAColor green = {0, 255, 0, 255};
@@ -38,11 +39,6 @@ void line(vec2i a, vec2i b, TGAImage& framebuffer, TGAColor color) {
             ierror -= 2 * (b[0] - a[0]);
         }
     }
-}
-
-vec2i project2d(const vec3d& v) {
-    return vec2i{static_cast<int>((v[0] + 1.0f) * width / 2.0f),
-                 static_cast<int>((v[1] + 1.0f) * height / 2.0f)};
 }
 
 template <std::size_t n, typename T>
@@ -84,15 +80,18 @@ void triangle(
     }
 }
 
-void triangle(const vec3i& a, const vec3i& b, const vec3i& c, TGAImage& framebuffer) {
+void triangle(const vec3i& a,
+              const vec3i& b,
+              const vec3i& c,
+              TGAImage& framebuffer,
+              TGAImage& zbuffer,
+              TGAColor color) {
     double total_area = signed_triangle_area(a, b, c);
     if (total_area < 1)
         return;
 
     bbox<vec3i> bb = get_bounding_box(a, b, c);
     vec3i p{0};
-
-    float threshold = 0.1;
 
     for (int x = bb.bl[0]; x < bb.tr[0]; x++) {
         for (int y = bb.bl[1]; y < bb.tr[1]; y++) {
@@ -103,19 +102,33 @@ void triangle(const vec3i& a, const vec3i& b, const vec3i& c, TGAImage& framebuf
             double l2 = signed_triangle_area(a, p, c) / total_area;
             double l3 = signed_triangle_area(a, b, p) / total_area;
 
-            // unsigned char z = static_cast<char>(l1 * a[2] + l2 * b[2] + l3 * c[2]);
+            unsigned char z = static_cast<char>(l1 * a[2] + l2 * b[2] + l3 * c[2]);
+            unsigned char oz = zbuffer.get(x, y)[0];
 
-            unsigned char blue = l1 * 255;
-            unsigned char green = l2 * 255;
-            unsigned char red = l3 * 255;
-
-            if ((l1 >= 0 && l2 >= 0 && l3 >= 0) && (l1 < threshold || l2 < threshold || l3 < threshold))
-                framebuffer.set(x, y, {blue, green, red, 255});
+            if (l1 >= 0 && l2 >= 0 && l3 >= 0 && z >= oz) {
+                zbuffer.set(x, y, {z});
+                framebuffer.set(x, y, color);
+            }
         }
     }
 }
 
-void render_model(Model& m, TGAImage& framebuffer) {
+vec2i project2d(const vec3d& v) {
+    return vec2i{
+        static_cast<int>((v[0] + 1.0f) * width / 2.0f),
+        static_cast<int>((v[1] + 1.0f) * height / 2.0f),
+    };
+}
+
+vec3i project(const vec3d& v) {
+    return vec3i{
+        static_cast<int>((v[0] + 1.0f) * width / 2.0f),
+        static_cast<int>((v[1] + 1.0f) * height / 2.0f),
+        static_cast<int>((v[2] + 1.0f) * 255 / 2.0f),
+    };
+}
+
+void render_model(Model& m, TGAImage& framebuffer, TGAImage& zbuffer) {
     vec3d ar;
     vec3d br;
     vec3d cr;
@@ -125,36 +138,55 @@ void render_model(Model& m, TGAImage& framebuffer) {
         br = m.vert(iface, 1);
         cr = m.vert(iface, 2);
 
-        vec2i a = project2d(ar);
-        vec2i b = project2d(br);
-        vec2i c = project2d(cr);
+        vec3i a = project(ar);
+        vec3i b = project(br);
+        vec3i c = project(cr);
 
         TGAColor rnd;
         for (int c = 0; c < 3; c++)
             rnd[c] = std::rand() % 255;
 
-        triangle(a, b, c, framebuffer, rnd);
+        triangle(a, b, c, framebuffer, zbuffer, rnd);
     }
 }
 
 int main(int argc, char** argv) {
     TGAImage framebuffer(width, height, TGAImage::RGB);
+    TGAImage zbuffer(width, height, TGAImage::GRAYSCALE);
 
-    // auto m = Model::from_file("obj/diablo3_pose/diablo3_pose.obj");
-    // if (!m) {
-    //     std::cerr << "couldn't load model\n";
-    //     return 1;
-    // }
-    //
-    // render_model(*m, framebuffer);
+    auto m = Model::from_file("obj/diablo3_pose/diablo3_pose.obj");
+    if (!m) {
+        std::cerr << "couldn't load model\n";
+        return 1;
+    }
 
-    // triangle(vec2i{7, 45}, vec2i{35, 100}, vec2i{45, 60}, framebuffer, red);
-    // triangle(vec2i{120, 35}, vec2i{90, 5}, vec2i{45, 110}, framebuffer, white);
-    // triangle(vec2i{115, 83}, vec2i{80, 90}, vec2i{85, 120}, framebuffer, green);
-
-    triangle(vec3i{17,4,13},vec3i{170,120,128},vec3i{75,180,255}, framebuffer);
+    render_model(*m, framebuffer, zbuffer);
 
     framebuffer.write_tga_file("framebuffer.tga");
+    zbuffer.write_tga_file("zbuffer.tga");
+
+    mat<1, 1, double> m1;
+    m1[0] = {5};
+    assert(std::abs(m1.det() - 5.0) < 1e-9);
+
+    mat<2, 2, double> m2;
+    m2[0] = {1, 2};
+    m2[1] = {3, 4};
+    assert(std::abs(m2.det() + 2.0) < 1e-9);  // det = -2
+
+    mat<3, 3, double> m3;
+    m3[0] = {2, 0, 1};
+    m3[1] = {1, 3, 2};
+    m3[2] = {1, 0, 1};
+    assert(std::abs(m3.det() - 3.0) < 1e-9);  // det = 3
+
+    auto inv = m3.inv();
+    auto prod = m3 * inv;
+    for (std::size_t i = 0; i < 3; i++)
+        for (std::size_t j = 0; j < 3; j++)
+            assert(std::abs(prod[i][j] - (i == j ? 1.0 : 0.0)) < 1e-9);  // A·A⁻¹ = I
+
+    std::cout << "det + inverse verified\n";
 
     return 0;
 }

@@ -1,16 +1,23 @@
 #pragma once
 #include <cassert>
+#include <cstddef>
+#include <optional>
 #include <ostream>
 
+template <typename V> struct bbox {
+    V bl{};
+    V tr{};
+};
+
 template <std::size_t n, typename T> struct vec {
-    T data[n]{0};
+    T data_[n]{0};
     T& operator[](const std::size_t i) {
-        assert(i >= 0 && i < n);
-        return data[i];
+        assert(i < n);
+        return data_[i];
     }
     const T& operator[](const std::size_t i) const {
-        assert(i >= 0 && i < n);
-        return data[i];
+        assert(i < n);
+        return data_[i];
     }
 };
 
@@ -92,7 +99,76 @@ using vec2d = vec<2, double>;
 using vec3d = vec<3, double>;
 using vec4d = vec<4, double>;
 
-template <typename V> struct bbox {
-    V bl{};
-    V tr{};
+template <std::size_t m, std::size_t n, typename U> struct mat {
+    vec<n, U> data_[m];
+    vec<n, U>& operator[](const std::size_t i) {
+        assert(i < m);
+        return data_[i];
+    }
+    const vec<n, U>& operator[](const std::size_t i) const {
+        assert(i < m);
+        return data_[i];
+    }
+    mat<n, m, U> T() const {  // transpose
+        mat<n, m, U> ret;
+        for (std::size_t i = 0; i < m; i++)
+            for (std::size_t j = 0; j < n; j++)
+                ret[j][i] = data_[i][j];
+        return ret;
+    }
+    U cof(std::size_t not_i, std::size_t not_j) const { // cofactor
+        static_assert(m == n);
+        mat<n - 1, n - 1, U> minor;
+
+        for (std::size_t i = 0; i < n - 1; i++)
+            for (std::size_t j = 0; j < n - 1; j++)
+                minor[i][j] = data_[i + static_cast<std::size_t>(i >= not_i)]
+                                   [j + static_cast<std::size_t>(j >= not_j)];
+
+        return minor.det() * ((not_i + not_j) & 1 ? -1 : 1);
+    }
+    U det() const { // determinant
+        static_assert(m == n);
+        if constexpr (n == 1) {
+            return data_[0][0];
+        } else {
+            U ret = 0;
+
+            for (std::size_t j = 0; j < n; j++)
+                ret += data_[0][j] * this->cof(0, j);
+
+            return ret;
+        }
+    }
+    mat<n, n, double> inv() const { // inverse
+        static_assert(m == n, "inverse requires a square matrix");
+        double d = static_cast<double>(this->det());
+        if (d == 0.0)
+            throw std::runtime_error("singular matrix");
+        mat<n, n, double> inv;
+        for (std::size_t i = 0; i < n; i++)
+            for (std::size_t j = 0; j < n; j++)
+                inv[i][j] = static_cast<double>(cof(j, i)) / d;
+        return inv;
+    }
 };
+
+template <std::size_t m, std::size_t n, typename T>
+std::ostream& operator<<(std::ostream& out, const mat<m, n, T>& mr) {  // print matrix
+    for (std::size_t i = 0; i < m; i++) {
+        for (std::size_t j = 0; j < n; j++)
+            out << mr[i][j] << " ";
+        out << "\n";
+    }
+    return out;
+}
+
+template <std::size_t m, std::size_t n, std::size_t p, typename T>
+mat<m, p, T> operator*(const mat<m, n, T>& lhs, const mat<n, p, T>& rhs) {  // matrix multiplication
+    mat<m, p, T> ret;
+    for (std::size_t i = 0; i < m; i++)
+        for (std::size_t k = 0; k < n; k++)
+            for (std::size_t j = 0; j < p; j++)
+                ret[i][j] += lhs[i][k] * rhs[k][j];
+    return ret;
+}
