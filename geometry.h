@@ -116,7 +116,7 @@ template <std::size_t m, std::size_t n, typename U> struct mat {
                 ret[j][i] = data_[i][j];
         return ret;
     }
-    U cof(std::size_t not_i, std::size_t not_j) const { // cofactor
+    U cof(std::size_t not_i, std::size_t not_j) const {  // cofactor
         static_assert(m == n);
         mat<n - 1, n - 1, U> minor;
 
@@ -127,7 +127,7 @@ template <std::size_t m, std::size_t n, typename U> struct mat {
 
         return minor.det() * ((not_i + not_j) & 1 ? -1 : 1);
     }
-    U det() const { // determinant
+    U det() const {  // determinant
         static_assert(m == n);
         if constexpr (n == 1) {
             return data_[0][0];
@@ -140,7 +140,7 @@ template <std::size_t m, std::size_t n, typename U> struct mat {
             return ret;
         }
     }
-    mat<n, n, double> inv() const { // inverse
+    mat<n, n, double> inv() const {  // inverse
         static_assert(m == n, "inverse requires a square matrix");
         double d = static_cast<double>(this->det());
         if (d == 0.0)
@@ -153,18 +153,8 @@ template <std::size_t m, std::size_t n, typename U> struct mat {
     }
 };
 
-template <std::size_t m, std::size_t n, typename T>
-std::ostream& operator<<(std::ostream& out, const mat<m, n, T>& mr) {  // print matrix
-    for (std::size_t i = 0; i < m; i++) {
-        for (std::size_t j = 0; j < n; j++)
-            out << mr[i][j] << " ";
-        out << "\n";
-    }
-    return out;
-}
-
 template <std::size_t m, std::size_t n, std::size_t p, typename T>
-mat<m, p, T> operator*(const mat<m, n, T>& lhs, const mat<n, p, T>& rhs) {  // matrix multiplication
+mat<m, p, T> operator*(const mat<m, n, T>& lhs, const mat<n, p, T>& rhs) {  // matrix * matrix
     mat<m, p, T> ret;
     for (std::size_t i = 0; i < m; i++)
         for (std::size_t k = 0; k < n; k++)
@@ -172,3 +162,69 @@ mat<m, p, T> operator*(const mat<m, n, T>& lhs, const mat<n, p, T>& rhs) {  // m
                 ret[i][j] += lhs[i][k] * rhs[k][j];
     return ret;
 }
+
+template <std::size_t m, std::size_t n, typename T>
+vec<m, T> operator*(const mat<m, n, T>& lhs, const vec<n, T>& rhs) {  // matrix * col-vec
+    vec<m, T> ret;
+    for (std::size_t i = 0; i < m; i++)
+        ret[i] = lhs[i] * rhs;
+    return ret;
+}
+
+template <std::size_t m, std::size_t n, typename T>
+vec<n, T> operator*(const vec<m, T>& lhs, const mat<m, n, T>& rhs) {  // row-vec * matrix
+    vec<n, T> ret;
+    for (std::size_t j = 0; j < n; j++)
+        for (std::size_t i = 0; i < m; i++)
+            ret[j] += lhs[i] * rhs[i][j];
+    return ret;
+}
+
+template <std::size_t m, std::size_t n, typename MT, typename ST>
+mat<m, n, MT> operator*(const mat<m, n, MT>& lhs, const ST& rhs) {  // matrix * scalar
+    mat<m, n, MT> ret;
+    for (std::size_t i = 0; i < m; i++)
+        ret[i] = lhs[i] * rhs;
+    return ret;
+}
+
+template <std::size_t m, std::size_t n, typename MT, typename ST>
+mat<m, n, MT> operator*(const ST& lhs, const mat<m, n, MT>& rhs) {  // scalar * matrix
+    return rhs * lhs;
+}
+
+template <std::size_t m, std::size_t n, typename MT, typename ST>
+mat<m, n, MT> operator/(const mat<m, n, MT>& lhs, const ST& rhs) {  // matrix / scalar
+    mat<m, n, MT> ret;
+    for (std::size_t i = 0; i < m; i++)
+        ret[i] = lhs[i] / rhs;
+    return ret;
+}
+
+template <std::size_t m, std::size_t n, typename T>
+mat<m, n, T> operator+(const mat<m, n, T>& lhs, const mat<m, n, T>& rhs) {  // matrix + matrix
+    mat<m, n, T> ret;
+    for (std::size_t i = 0; i < m; i++)
+        ret[i] = lhs[i] + rhs[i];
+    return ret;
+}
+
+template <std::size_t m, std::size_t n, typename T>
+mat<m, n, T> operator-(const mat<m, n, T>& lhs, const mat<m, n, T>& rhs) {  // matrix - matrix
+    mat<m, n, T> ret;
+    for (std::size_t i = 0; i < m; i++)
+        ret[i] = lhs[i] - rhs[i];
+    return ret;
+}
+
+template <std::size_t m, std::size_t n, typename T>
+std::ostream& operator<<(std::ostream& out, const mat<m, n, T>& mr) {  // print matrix
+    for (std::size_t i = 0; i < m; i++)
+        out << mr[i] << "\n";
+    return out;
+}
+
+using mat1d = mat<1, 1, double>;
+using mat2d = mat<2, 2, double>;
+using mat3d = mat<3, 3, double>;
+using mat4d = mat<4, 4, double>;

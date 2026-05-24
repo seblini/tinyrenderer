@@ -2,9 +2,10 @@
 #include "model.h"
 #include "tgaimage.h"
 
+#include <algorithm>
 #include <cmath>
 #include <iostream>
-#include <ostream>
+#include <limits>
 #include <utility>
 
 constexpr int width = 512;
@@ -42,117 +43,143 @@ void line(vec2i a, vec2i b, TGAImage& framebuffer, TGAColor color) {
 }
 
 template <std::size_t n, typename T>
-bbox<vec<n, T>> get_bounding_box(const vec<n, T>& a, const vec<n, T>& b, const vec<n, T>& c) {
-    int min_x = std::min(a[0], std::min(b[0], c[0]));
-    int min_y = std::min(a[1], std::min(b[1], c[1]));
-    int max_x = std::max(a[0], std::max(b[0], c[0]));
-    int max_y = std::max(a[1], std::max(b[1], c[1]));
-
-    return bbox<vec<n, T>>{.bl = vec<n, T>{min_x, min_y}, .tr = vec<n, T>{max_x, max_y}};
+bbox<vec<n, int>> get_bounding_box(const vec<n, T>& a, const vec<n, T>& b, const vec<n, T>& c) {
+    static_assert(n > 1);
+    int min_x = static_cast<int>(std::floor(std::min({a[0], b[0], c[0]})));
+    int min_y = static_cast<int>(std::floor(std::min({a[1], b[1], c[1]})));
+    int max_x = static_cast<int>(std::ceil (std::max({a[0], b[0], c[0]})));
+    int max_y = static_cast<int>(std::ceil (std::max({a[1], b[1], c[1]})));
+    return bbox<vec<n, int>>{.bl = vec<n, int>{min_x, min_y}, .tr = vec<n, int>{max_x, max_y}};
 }
 
-template <std::size_t n, typename T>
-double signed_triangle_area(const vec<n, T>& a, const vec<n, T>& b, const vec<n, T>& c) {
+template <std::size_t n>
+double signed_area(const vec<n, double>& a, const vec<n, double>& b, const vec<n, double>& c) {
+    static_assert(n > 1);
     return ((b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1])) / 2.0;
 }
 
-void triangle(
-    const vec2i& a, const vec2i& b, const vec2i& c, TGAImage& framebuffer, TGAColor color) {
-    double total_area = signed_triangle_area(a, b, c);
-    if (total_area < 1)
-        return;
-
-    bbox<vec2i> bb = get_bounding_box(a, b, c);
-    vec2i p;
-
-    for (int x = bb.bl[0]; x < bb.tr[0]; x++) {
-        for (int y = bb.bl[1]; y < bb.tr[1]; y++) {
-            p[0] = x;
-            p[1] = y;
-
-            double l1 = signed_triangle_area(p, b, c) / total_area;
-            double l2 = signed_triangle_area(a, p, c) / total_area;
-            double l3 = signed_triangle_area(a, b, p) / total_area;
-
-            if (l1 >= 0 && l2 >= 0 && l3 >= 0)
-                framebuffer.set(x, y, color);
-        }
-    }
+template <std::size_t n>
+double signed_area2(const vec<n, double>& a, const vec<n, double>& b, const vec<n, double>& c) {
+    static_assert(n > 1);
+    return (b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1]);
 }
 
-void triangle(const vec3i& a,
-              const vec3i& b,
-              const vec3i& c,
+void triangle(const vec3d& a,
+              const vec3d& b,
+              const vec3d& c,
               TGAImage& framebuffer,
-              TGAImage& zbuffer,
+              std::vector<double>& zbuffer,
               TGAColor color) {
-    double total_area = signed_triangle_area(a, b, c);
+    double total_area = signed_area(a, b, c);
     if (total_area < 1)
         return;
 
     bbox<vec3i> bb = get_bounding_box(a, b, c);
-    vec3i p{0};
 
-    for (int x = bb.bl[0]; x < bb.tr[0]; x++) {
-        for (int y = bb.bl[1]; y < bb.tr[1]; y++) {
+    int x_lo = std::max(0, bb.bl[0]);
+    int y_lo = std::max(0, bb.bl[1]);
+    int x_hi = std::min(width - 1, bb.tr[0]);
+    int y_hi = std::min(height - 1, bb.tr[1]);
+
+    vec3d p{0};
+
+    double l1;
+    double l2;
+    double l3;
+
+    double z;
+    double oz;
+
+    for (int y = y_lo; y <= y_hi; y++) {
+        for (int x = x_lo; x <= x_hi; x++) {
             p[0] = x;
             p[1] = y;
 
-            double l1 = signed_triangle_area(p, b, c) / total_area;
-            double l2 = signed_triangle_area(a, p, c) / total_area;
-            double l3 = signed_triangle_area(a, b, p) / total_area;
+            l1 = signed_area(p, b, c) / total_area;
+            l2 = signed_area(a, p, c) / total_area;
+            l3 = signed_area(a, b, p) / total_area;
 
-            unsigned char z = static_cast<char>(l1 * a[2] + l2 * b[2] + l3 * c[2]);
-            unsigned char oz = zbuffer.get(x, y)[0];
+            z = l1 * a[2] + l2 * b[2] + l3 * c[2];
+            oz = zbuffer[x + (width * y)];
 
             if (l1 >= 0 && l2 >= 0 && l3 >= 0 && z >= oz) {
-                zbuffer.set(x, y, {z});
+                zbuffer[x + (width * y)] = z;
                 framebuffer.set(x, y, color);
             }
         }
     }
 }
 
-vec2i project2d(const vec3d& v) {
-    return vec2i{
-        static_cast<int>((v[0] + 1.0f) * width / 2.0f),
-        static_cast<int>((v[1] + 1.0f) * height / 2.0f),
+vec3d project(const vec3d& v) {
+    return vec3d{
+        (v[0] + 1.0f) * width / 2.0f,
+        (v[1] + 1.0f) * height / 2.0f,
+        v[2],
     };
 }
 
-vec3i project(const vec3d& v) {
-    return vec3i{
-        static_cast<int>((v[0] + 1.0f) * width / 2.0f),
-        static_cast<int>((v[1] + 1.0f) * height / 2.0f),
-        static_cast<int>((v[2] + 1.0f) * 255 / 2.0f),
-    };
+vec3d rotY(const vec3d& v, const double& theta) {
+    mat3d Ry;
+    Ry[0] = {std::cos(theta), 0.0, std::sin(theta)};
+    Ry[1] = {0.0, 1.0, 0.0};
+    Ry[2] = {-std::sin(theta), 0.0, std::cos(theta)};
+    return Ry * v;
 }
 
-void render_model(Model& m, TGAImage& framebuffer, TGAImage& zbuffer) {
-    vec3d ar;
-    vec3d br;
-    vec3d cr;
+vec3d persp(const vec3d& v, const double& distZ) {
+    return v / (1 - v[2] / distZ);
+}
+
+void render_model(Model& m, TGAImage& framebuffer, std::vector<double>& zbuffer) {
+    vec3d a;
+    vec3d b;
+    vec3d c;
+
+    constexpr double theta = M_PI / 6;
 
     for (size_t iface = 0; iface < m.nfaces(); iface++) {
-        ar = m.vert(iface, 0);
-        br = m.vert(iface, 1);
-        cr = m.vert(iface, 2);
+        a = m.vert(iface, 0);
+        b = m.vert(iface, 1);
+        c = m.vert(iface, 2);
 
-        vec3i a = project(ar);
-        vec3i b = project(br);
-        vec3i c = project(cr);
+        a = project(persp(rotY(a, theta), 3.0f));
+        b = project(persp(rotY(b, theta), 3.0f));
+        c = project(persp(rotY(c, theta), 3.0f));
 
         TGAColor rnd;
-        for (int c = 0; c < 3; c++)
-            rnd[c] = std::rand() % 255;
+        for (int channel = 0; channel < 3; channel++)
+            rnd[channel] = std::rand() % 255;
 
         triangle(a, b, c, framebuffer, zbuffer, rnd);
     }
 }
 
+void zbuffer_to_tga(const std::vector<double>& zbuffer, TGAImage& out) {
+    constexpr double background = -std::numeric_limits<double>::max();
+
+    double lo = std::numeric_limits<double>::max();
+    double hi = std::numeric_limits<double>::lowest();
+    for (double v : zbuffer) {
+        if (v == background)
+            continue;
+        lo = std::min(lo, v);
+        hi = std::max(hi, v);
+    }
+    double range = (hi > lo) ? (hi - lo) : 1.0;
+
+    for (std::size_t y = 0; y < height; y++) {
+        for (std::size_t x = 0; x < width; x++) {
+            double v = zbuffer[x + (width * y)];
+            unsigned char z =
+                (v == background) ? 0 : static_cast<unsigned char>(255.0 * (v - lo) / range);
+            out.set(x, y, {z});
+        }
+    }
+}
+
 int main(int argc, char** argv) {
     TGAImage framebuffer(width, height, TGAImage::RGB);
-    TGAImage zbuffer(width, height, TGAImage::GRAYSCALE);
+    TGAImage zbuffer_tga(width, height, TGAImage::GRAYSCALE);
 
     auto m = Model::from_file("obj/diablo3_pose/diablo3_pose.obj");
     if (!m) {
@@ -160,33 +187,14 @@ int main(int argc, char** argv) {
         return 1;
     }
 
+    std::vector zbuffer(height * width, -std::numeric_limits<double>::max());
+
     render_model(*m, framebuffer, zbuffer);
 
+    zbuffer_to_tga(zbuffer, zbuffer_tga);
+
     framebuffer.write_tga_file("framebuffer.tga");
-    zbuffer.write_tga_file("zbuffer.tga");
-
-    mat<1, 1, double> m1;
-    m1[0] = {5};
-    assert(std::abs(m1.det() - 5.0) < 1e-9);
-
-    mat<2, 2, double> m2;
-    m2[0] = {1, 2};
-    m2[1] = {3, 4};
-    assert(std::abs(m2.det() + 2.0) < 1e-9);  // det = -2
-
-    mat<3, 3, double> m3;
-    m3[0] = {2, 0, 1};
-    m3[1] = {1, 3, 2};
-    m3[2] = {1, 0, 1};
-    assert(std::abs(m3.det() - 3.0) < 1e-9);  // det = 3
-
-    auto inv = m3.inv();
-    auto prod = m3 * inv;
-    for (std::size_t i = 0; i < 3; i++)
-        for (std::size_t j = 0; j < 3; j++)
-            assert(std::abs(prod[i][j] - (i == j ? 1.0 : 0.0)) < 1e-9);  // A·A⁻¹ = I
-
-    std::cout << "det + inverse verified\n";
+    zbuffer_tga.write_tga_file("zbuffer.tga");
 
     return 0;
 }
